@@ -1,1 +1,3 @@
-# efrei_api_random_user
+# efrei_api
+
+Random user
