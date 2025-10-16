@@ -1,4 +1,3 @@
-// Dependencies
 import express from 'express';
 import mongoose from 'mongoose';
 import bodyParser from 'body-parser';
@@ -6,21 +5,23 @@ import compression from 'compression';
 import cors from 'cors';
 import helmet from 'helmet';
 
-// Core
 import config from './config.mjs';
 import routes from './controllers/routes.mjs';
-import authenticateToken from './middlewares/authentificationToken.js';
+import Pipeline from './controllers/pipeline.mjs';
+import RandomUserController from './controllers/randomUser.mjs';
+import JokeController from './controllers/joke.mjs';
+import AggregateController from './controllers/aggregateController.mjs';
+import DarkDataController from './controllers/darkData.mjs';
+
+// Server
 
 const Server = class Server {
   constructor() {
-    this._app = express();
+    this.app = express();
     this.config = config[process.argv[2]] || config.development;
   }
 
-  get app() {
-    return this._app;
-  }
-
+  // Connexion à MongoDB
   async dbConnect() {
     try {
       const host = this.config.mongodb;
@@ -45,7 +46,6 @@ const Server = class Server {
           console.log('[ERROR] api dbConnect() -> mongodb error');
           this.connect = this.dbConnect(host);
         }, 5000);
-
         console.error(`[ERROR] api dbConnect() -> ${err}`);
       });
 
@@ -66,54 +66,52 @@ const Server = class Server {
     }
   }
 
+  // Sécurity : headers, cors, disable powered-by
+  security() {
+    this.app.use(helmet());
+    this.app.disable('x-powered-by');
+
+    const corsOptions = {
+      origin: ['http://localhost:3000'],
+      methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
+      credentials: true
+    };
+    this.app.use(cors(corsOptions));
+  }
+
+  // Middlewares
   middleware() {
     this.app.use(compression());
-    this.app.use(cors());
     this.app.use(bodyParser.urlencoded({ extended: true }));
     this.app.use(bodyParser.json());
   }
 
   routes() {
-    new routes.Pipeline(this.app);
-    new routes.Auth(this.app, this.config); 
-    new routes.Albums(this.app, this.connect);
-    new routes.Photos(this.app, this.connect);
+    new RandomUserController(this.app);
+    new JokeController(this.app);
+    new Pipeline(this.app);
+    new AggregateController(this.app);
+    new DarkDataController(this.app);
+    new routes.Users(this.app, this.connect);
 
-    this.app.get('/protected', authenticateToken, (req, res) => {
+    this.app.get('/', (req, res) => {
       res.status(200).json({
-        message: 'Bienvenue ! Tu es authentifié.',
-        user: req.user
+        code: 200,
+        message: 'Hello World!'
       });
     });
+}
 
-  // Middleware 404
-    this.app.use((req, res) => {
-      res.status(404).json({
-        code: 404,
-        message: 'Not Found'
-      });
-    });
-
-    this.app.use((req, res) => {
-      res.status(404).json({
-        code: 404,
-        message: 'Not Found'
-      });
-    });
-  }
-
-  security() {
-    this.app.use(helmet());
-    this.app.disable('x-powered-by');
-  }
-
+  // Lancement du serveur
   async run() {
     try {
       await this.dbConnect();
       this.security();
       this.middleware();
       this.routes();
-      this.app.listen(this.config.port);
+      this.app.listen(this.config.port, () => {
+        console.log(`[START] API lancée sur le port ${this.config.port}`);
+      });
     } catch (err) {
       console.error(`[ERROR] Server -> ${err}`);
     }
